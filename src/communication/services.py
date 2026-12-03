@@ -21,6 +21,16 @@
                          -> save. Ricart-Agrawala mutual exclusion makes that section exclusive
                          across ALL reservation nodes, so two nodes can never sell the same
                          property or overwrite each other's reservation-index update.
+                     Transaction (``reservation.book_paid``): a saga of three steps across three
+                     nodes (hold the property -> charge the PaymentNode -> confirm the reservation).
+                     If any step fails the finished ones are compensated in reverse order, so a
+                     booking is either completely done or completely undone (transaction.py).
+                     Fault detection (``enable_fault_detection``): a heartbeat FaultDetector
+                     (fault_detector.py) watches the Property and Payment nodes and, in cluster mode,
+                     the other reservation nodes. Every transition is logged (``fault={...}``), shown in
+                     ``reservation.status`` / ``reservation.faults`` and published on ``cluster.fault``;
+                     while a dependency is DEAD, ``book_paid`` rejects at once instead of starting a
+                     transaction that must fail.
 * subscriber handlers for notification / analytics / audit services
 * replica handler for property cache replicas (group members)
 
@@ -39,9 +49,11 @@ from pathlib import Path
 
 from .broker import Publisher
 from .codec import make_envelope, now_iso
+from .fault_detector import DEAD, FaultDetector
 from .node import CoordinationNode
 from .ring import RingClient
 from .rpc import RPCClient, RPCError, RPCServer
+from .transaction import NotDelivered, Step, Transaction, TransactionAborted
 from .transport import connect, recv_message, send_message
 
 DATA_FILE = Path(__file__).resolve().parents[2] / "data" / "properties.json"
@@ -51,6 +63,7 @@ PORTS = {
     "reservation": 6002,
     "broker": 6010,
     "coordinator": 6020,
+    "payment": 6003,
 }
 RING_PORTS = {"ring-A": 6301, "ring-B": 6302, "ring-C": 6303, "ring-D": 6304}
 # Reservation cluster: name -> rank in the Bully election, client-facing RPC port, coordination port
@@ -62,6 +75,7 @@ RESERVATION_NODES = {
 REPLICA_GROUP = "property-replicas"
 BOOKING_TOPIC = "booking.created"
 LEADER_TOPIC = "cluster.leader"
+FAULT_TOPIC = "cluster.fault"      # a node's failure detector announces DEAD / SUSPECT / ALIVE transitions here
 RES_INDEX = "reservations:index"   # ring key holding the list of reservation ids
 
 
@@ -92,6 +106,8 @@ class PropertyNode(RPCServer):
         self.register("property.get", self.get)
         self.register("availability.check", self.check)
         self.register("property.set_available", self.set_available)
+        self.register("property.hold", self.hold)
+        self.register("property.release", self.release)
 
     # storage: in-memory dict, or the ring overlay when one is configured
     def _load(self, property_id: int) -> dict | None:
@@ -132,12 +148,39 @@ class PropertyNode(RPCServer):
             self._save(p)
             return dict(p)
 
+    # transaction support (see ReservationNode.book_paid): an atomic test-and-set, and its idempotent undo
+    def hold(self, property_id: int, txn_id: str):
+        """Reserve the property for ``txn_id`` if it is free. Repeating the same txn_id is a no-op."""
+        with self._lock:
+            p = self._load(int(property_id))
+            if p is None:
+                raise RPCError(404, "Property not found", {"property_id": property_id})
+            if p.get("held_by") == txn_id:
+                return dict(p)
+            if not p["available"]:
+                raise RPCError(409, "Property is not available", {"property_id": property_id})
+            p["available"], p["held_by"] = False, txn_id
+            self._save(p)
+            return dict(p)
+
+    def release(self, property_id: int, txn_id: str):
+        """Undo ``hold``: free the property only if ``txn_id`` is the one holding it."""
+        with self._lock:
+            p = self._load(int(property_id))
+            if p is None or p.get("held_by") != txn_id:
+                return {"property_id": property_id, "released": False}
+            p["available"] = True
+            p.pop("held_by", None)
+            self._save(p)
+            return {"property_id": property_id, "released": True}
+
 
 class ReservationNode(RPCServer):
     def __init__(self, host="127.0.0.1", port=PORTS["reservation"],
                  property_addr=("127.0.0.1", PORTS["property"]),
                  broker_addr=("127.0.0.1", PORTS["broker"]),
                  coordinator_addr=("127.0.0.1", PORTS["coordinator"]),
+                 payment_addr=("127.0.0.1", PORTS["payment"]),
                  ring: RingClient | None = None,
                  name: str = "reservation-rpc",
                  node_id: int | None = None, coord_port: int = 0, cluster: list[dict] | None = None,
@@ -152,6 +195,8 @@ class ReservationNode(RPCServer):
         """
         super().__init__(name, host, port)
         self.property_addr, self.broker_addr, self.coordinator_addr = property_addr, broker_addr, coordinator_addr
+        self.payment_addr = payment_addr
+        self.detector: FaultDetector | None = None   # see enable_fault_detection
         self._ring = ring
         if ring is not None:
             ring.logger = self.logger             # the ring client acts for this node: same logical clock
@@ -171,6 +216,8 @@ class ReservationNode(RPCServer):
         self.register("reservation.get", self.get)
         self.register("reservation.list", self.list_reservations)
         self.register("reservation.status", self.status)
+        self.register("reservation.book_paid", self.book_paid)
+        self.register("reservation.faults", self.faults)
 
     # ------------------------------------------------------------ cluster
 
@@ -179,6 +226,8 @@ class ReservationNode(RPCServer):
         if self.coord is None:
             raise RuntimeError("not a cluster node: construct ReservationNode with node_id=...")
         self.coord.set_peers(nodes)
+        if self.detector is not None:
+            self._watch_cluster()
 
     def serve_forever(self) -> None:
         if self.coord is not None:
@@ -188,6 +237,8 @@ class ReservationNode(RPCServer):
         super().serve_forever()
 
     def stop(self) -> None:
+        if self.detector is not None:
+            self.detector.stop()
         if self.coord is not None:
             self.coord.stop()
         for c in (self._property, self._publisher):          # connections opened lazily by book()
@@ -202,7 +253,49 @@ class ReservationNode(RPCServer):
         el = self.coord.election if self.coord else None
         return {"name": self.name, "clustered": self.coord is not None,
                 "leader": el.leader_name if el else None, "is_leader": bool(el and el.is_leader),
-                "lc": self.logger.clock.time}
+                "lc": self.logger.clock.time,
+                "dependencies": self.detector.statuses() if self.detector else None,
+                "failures": self.detector.failures() if self.detector else None}
+
+    def faults(self):
+        """Every failure-detector transition this node has observed (oldest first)."""
+        return list(self.detector.events) if self.detector else []
+
+    # ------------------------------------------------------------ fault detection
+
+    def enable_fault_detection(self, interval: float = 0.5, timeout: float = 0.5,
+                               suspect_after: int = 1, dead_after: int = 3) -> FaultDetector:
+        """Start a heartbeat detector on the Property and Payment nodes this node depends on."""
+        if self.detector is None:
+            self.detector = FaultDetector(self.name, self.logger, interval=interval, timeout=timeout,
+                                          suspect_after=suspect_after, dead_after=dead_after,
+                                          on_change=self._on_fault)
+            self.detector.watch("property", self.property_addr)
+            self.detector.watch("payment", self.payment_addr)
+            if self.coord is not None:
+                self._watch_cluster()
+        return self.detector.start()
+
+    def _watch_cluster(self) -> None:
+        """Heartbeat the other reservation nodes through their coordination endpoint (election.ping)."""
+        for peer in self.coord.peers:
+            if peer["name"] not in self.detector.watched():
+                def probe(addr, timeout, peer=peer):
+                    return self.coord.try_call(peer, "election.ping", {}, timeout=timeout) is not None
+                self.detector.watch(peer["name"], (peer["host"], int(peer["port"])), probe)
+
+    def _on_fault(self, name: str, old: str, new: str) -> None:
+        """Detector hook: announce the transition on the broker (best effort, off the detector thread)."""
+        event = {"observer": self.name, "node": name, "old": old, "new": new, "lc": self.logger.clock.time}
+
+        def announce():
+            try:
+                self._pub().publish(FAULT_TOPIC, event)
+            except Exception as exc:  # noqa: BLE001
+                self.logger.info(f"could not announce the fault of {name} on the broker: {exc}")
+                self._publisher = None
+
+        threading.Thread(target=announce, daemon=True).start()
 
     def _on_leader(self, leader: dict) -> None:
         """Election hook: the node that became leader announces it to everybody on the broker."""
@@ -305,6 +398,94 @@ class ReservationNode(RPCServer):
         return {"status": "accepted", "reservation": res,
                 "notified_subscribers": pub_ack["delivered_to"],
                 "replicas_updated": grp_ack["delivered_to"]}
+
+    # ------------------------------------------------------------ transaction
+
+    def _rpc(self, addr, method: str, timeout: float = 2.0, **params):
+        """One short-lived call (a fresh connection each time, so a restarted node is found again)."""
+        try:
+            client = RPCClient(self.name, addr[0], addr[1], timeout=timeout, logger=self.logger)
+        except OSError as exc:                    # refused OR timed out while connecting: nothing was sent
+            raise NotDelivered(f"{method} not delivered to {addr[0]}:{addr[1]}: {exc}") from exc
+        with client as c:
+            return c.call(method, **params)
+
+    def _mark_cancelled(self, reservation_id: str) -> None:
+        res = self._load(reservation_id)
+        if res is None:
+            return
+        res = {**res, "status": "cancelled"}
+        if self._ring is None:
+            self.reservations[reservation_id] = res
+        else:
+            self._ring.put(f"reservation:{reservation_id}", res)
+
+    def book_paid(self, property_id: int, guest_name: str = "Guest", nights: int = 1, card_last4: str = "4242"):
+        """Book and pay as ONE transaction (saga): hold property -> charge payment -> confirm reservation.
+
+        Returns status ``accepted`` (committed), ``aborted`` (a step failed, everything undone; see
+        ``compensated`` / ``stuck``) or ``unavailable`` (the fault detector says a dependency is down).
+        """
+        if int(nights) < 1:
+            return {"status": "rejected", "message": "nights must be at least 1"}
+        if self.detector is not None:
+            down = [n for n, st in self.detector.statuses().items() if st == DEAD and n in ("property", "payment")]
+            if down:                                  # a dead reservation *peer* does not block a booking
+                self.logger.info(f"book_paid rejected: {down} declared DEAD by the fault detector")
+                return {"status": "unavailable", "message": f"{', '.join(down)} unreachable", "down": down}
+        pid = int(property_id)
+        txn = Transaction(self.logger)
+
+        def hold(ctx):
+            ctx["property"] = self._rpc(self.property_addr, "property.hold", property_id=pid, txn_id=ctx["txn_id"])
+
+        def unhold(ctx):
+            self._rpc(self.property_addr, "property.release", property_id=pid, txn_id=ctx["txn_id"])
+
+        def charge(ctx):
+            amount = ctx["property"]["price"] * int(nights)
+            ctx["payment"] = self._rpc(self.payment_addr, "payment.charge", txn_id=ctx["txn_id"],
+                                       amount=amount, card_last4=card_last4)
+
+        def refund(ctx):
+            self._rpc(self.payment_addr, "payment.refund", txn_id=ctx["txn_id"])
+
+        def confirm(ctx):
+            prop = ctx["property"]
+            res = {"reservation_id": "R-" + uuid.uuid4().hex[:8], "property_id": prop["id"],
+                   "property_name": prop["name"], "guest_name": guest_name, "nights": int(nights),
+                   "amount": ctx["payment"]["amount"], "status": "confirmed", "booked_by": self.name,
+                   "txn_id": ctx["txn_id"], "created_at": now_iso()}
+            ctx["reservation"] = res
+            with self._exclusive():               # reservation index is a read-modify-write
+                self._save(res)
+
+        def cancel(ctx):
+            if "reservation" in ctx:
+                self._mark_cancelled(ctx["reservation"]["reservation_id"])
+
+        try:
+            ctx = txn.run([Step("hold-property", hold, unhold),
+                           Step("charge-payment", charge, refund),
+                           Step("confirm-reservation", confirm, cancel)])
+        except TransactionAborted as exc:
+            return {"status": "aborted", "txn_id": exc.txn_id, "failed_step": exc.step, "state": exc.state,
+                    "reason": str(exc.cause), "compensated": exc.compensated, "stuck": exc.stuck}
+        res = ctx["reservation"]
+        # after the commit: notifications are best effort, they are not part of the transaction
+        notified, replicas = [], []
+        try:
+            notified = self._pub().publish(BOOKING_TOPIC, res)["delivered_to"]
+        except Exception as exc:  # noqa: BLE001
+            self.logger.info(f"booking {res['reservation_id']} committed but publish failed: {exc}")
+            self._publisher = None
+        try:
+            replicas = self._multicast({"op": "availability_update", "property_id": res["property_id"],
+                                        "available": False, "reservation_id": res["reservation_id"]})["delivered_to"]
+        except Exception as exc:  # noqa: BLE001
+            self.logger.info(f"booking {res['reservation_id']} committed but multicast failed: {exc}")
+        return {"status": "accepted", "txn_id": ctx["txn_id"], "reservation": res, "payment": ctx["payment"],
+                "notified_subscribers": notified, "replicas_updated": replicas}
 
 
 def replica_handler(member, message: dict) -> None:

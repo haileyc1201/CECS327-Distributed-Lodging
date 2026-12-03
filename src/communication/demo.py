@@ -14,6 +14,11 @@ Starts every node as a separate OS process, then acts as the client:
                      neighbour), another is killed (heartbeat detects it, the
                      neighbours are repaired); the property data survives both
   6. persistence     the Reservation node is restarted and still finds its reservations
+  7. transaction     reservation.book_paid = hold property -> charge payment -> confirm reservation;
+                     a declined card undoes the hold (saga compensation), then a good card commits
+  8. fault detection the Payment process is killed; the Reservation node's heartbeat detector declares
+                     it DEAD (logged, in reservation.status, announced on cluster.fault); bookings are
+                     refused fast; after a restart the detector sees it ALIVE again
 
 Run from the repository root:  python -m src.communication.demo
 Logs: logs/messages.jsonl (one ISO-8601 timestamped JSON line per send/receive)
@@ -90,9 +95,9 @@ def main() -> int:
             if i:
                 wait_joined(rc, port)                               # one join at a time
         spawn("property", "property", "--ring", ring_arg)
-        for role in ("broker", "coordinator"):
+        for role in ("broker", "coordinator", "payment"):
             spawn(role, role)
-        for p in ("property", "broker", "coordinator"):
+        for p in ("property", "broker", "coordinator", "payment"):
             wait_port(PORTS[p])
         spawn("reservation", "reservation", "--ring", ring_arg)
         wait_port(PORTS["reservation"])
@@ -194,6 +199,36 @@ def main() -> int:
         with RPCClient("client", "127.0.0.1", PORTS["reservation"]) as res:
             print("  reservation.get  ->", res.call("reservation.get", reservation_id=booked_id))
             print("  reservation.list ->", len(res.call("reservation.list")), "reservation(s)")
+
+        banner("7. transaction: book_paid (hold -> charge -> confirm) with rollback")
+        with RPCClient("client", "127.0.0.1", PORTS["reservation"], timeout=30) as res:
+            bad = res.call("reservation.book_paid", property_id=103, guest_name="Demo Guest", card_last4="0000")
+            print(f"  declined card : {bad['status']} at '{bad['failed_step']}' ({bad['reason']}); undone: {bad['compensated']}")
+            with RPCClient("client", "127.0.0.1", PORTS["property"]) as prop:
+                print("  property 103 available again =", prop.call("availability.check", property_id=103)["available"])
+            good = res.call("reservation.book_paid", property_id=103, guest_name="Demo Guest", nights=2, card_last4="4242")
+            print(f"  valid card    : {good['status']} txn={good['txn_id']} charged ${good['payment']['amount']:.2f} "
+                  f"reservation {good['reservation']['reservation_id']}")
+
+        banner("8. fault detection: the payment process is killed")
+        procs["payment"].terminate()
+        procs["payment"].wait(5)
+        with RPCClient("client", "127.0.0.1", PORTS["reservation"], timeout=30) as res:
+            end = time.time() + 15
+            while time.time() < end and "payment" not in (res.call("reservation.status")["failures"] or []):
+                time.sleep(1.0)
+            st = res.call("reservation.status")
+            print("  reservation.status ->", {k: st[k] for k in ("dependencies", "failures")})
+            for f in res.call("reservation.faults"):
+                print(f"  fault: lc={f['lc']:<4} {f['node']} {f['old']} -> {f['new']} (missed {f['missed']})")
+            print("  book_paid while payment is DEAD ->", res.call("reservation.book_paid", property_id=101)["status"])
+        spawn("payment", "payment")
+        wait_port(PORTS["payment"])
+        with RPCClient("client", "127.0.0.1", PORTS["reservation"], timeout=30) as res:
+            end = time.time() + 15
+            while time.time() < end and res.call("reservation.status")["failures"]:
+                time.sleep(1.0)
+            print("  payment restarted ->", res.call("reservation.status")["dependencies"])
     finally:
         for p in procs.values():
             p.terminate()

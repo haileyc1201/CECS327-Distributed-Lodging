@@ -3,6 +3,7 @@
     python -m src.communication.run property [--ring 6301,6302,...]
     python -m src.communication.run reservation [--ring 6301,6302,...]
     python -m src.communication.run reservation-node reservation-A [--ring 6301,6302,...]
+    python -m src.communication.run payment
     python -m src.communication.run broker
     python -m src.communication.run coordinator
     python -m src.communication.run subscriber notification-service
@@ -26,6 +27,7 @@ from .broker import Broker, Subscriber
 from .group import GroupCoordinator, GroupMember
 from .msglog import MessageLogger
 from .ring import RingClient, RingNode
+from .payment import PaymentNode
 from .services import (BOOKING_TOPIC, PORTS, REPLICA_GROUP, RESERVATION_NODES, SUBSCRIBERS, PropertyNode,
                        ReservationNode, cluster_peers, replica_handler)
 
@@ -48,13 +50,19 @@ def main(argv: list[str]) -> None:
     role = argv[0] if argv else ""
     if role == "property":
         _forever(PropertyNode(ring=_ring_client("property-rpc", argv)))
+    elif role == "payment":
+        _forever(PaymentNode(port=PORTS["payment"]))
     elif role == "reservation":
-        _forever(ReservationNode(ring=_ring_client("reservation-rpc", argv)))
+        node = ReservationNode(ring=_ring_client("reservation-rpc", argv))
+        node.enable_fault_detection()               # heartbeat on the property and payment nodes
+        _forever(node)
     elif role == "reservation-node":
         name = argv[1]
         cfg = RESERVATION_NODES[name]
-        _forever(ReservationNode(port=cfg["rpc"], name=name, node_id=cfg["id"], coord_port=cfg["coord"],
-                                 cluster=cluster_peers(), ring=_ring_client(name, argv[1:])))
+        node = ReservationNode(port=cfg["rpc"], name=name, node_id=cfg["id"], coord_port=cfg["coord"],
+                               cluster=cluster_peers(), ring=_ring_client(name, argv[1:]))
+        node.enable_fault_detection()
+        _forever(node)
     elif role == "broker":
         _forever(Broker(port=PORTS["broker"]))
     elif role == "coordinator":
