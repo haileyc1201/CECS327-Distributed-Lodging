@@ -1,0 +1,17 @@
+[1] three property replicas up: P1 primary, P2 and P3 backups
+      property-P1: role=primary epoch=0 seq=1 digest=19e91935d913 primary=property-P1
+      property-P2: role=backup  epoch=0 seq=1 digest=19e91935d913 primary=property-P1
+      property-P3: role=backup  epoch=0 seq=1 digest=19e91935d913 primary=property-P1
+[2] booking 1 committed (T-c4fb5fbc), every replica at seq 1
+[3] P1 armed: it SIGKILLs itself after replicating the next hold, before it replies
+[4] booking 2 accepted (T-300443ab) in 0.01s, P1 exited with -9
+[5] failover: property-P1 -> property-P3 epoch 1 (property.hold to property-P1 failed: ConnectionClosed)
+      property-P2: role=backup  epoch=1 seq=2 digest=f09d7a34515f primary=property-P3
+      property-P3: role=primary epoch=1 seq=2 digest=f09d7a34515f primary=property-P3
+[6] P2 and P3 agree at seq 2, room 101 held by T-300443ab, 2 payments (no double charge)
+      property-P1: role=backup  epoch=1 seq=2 digest=f09d7a34515f primary=property-P3
+      property-P2: role=backup  epoch=1 seq=2 digest=f09d7a34515f primary=property-P3
+      property-P3: role=primary epoch=1 seq=2 digest=f09d7a34515f primary=property-P3
+[7] P1 restarted, rejoined as a backup of P3 and caught up: all three replicas agree again
+[8] merged 203 events into logs/milestone5-failover/ordered.jsonl; 81 send/receive pairs in causal order
+RESULT: passed - primary property-P1 killed (exit -9) during a booking, property-P3 promoted, booking committed in 0.011s, replicas agree

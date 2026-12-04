@@ -6,6 +6,15 @@ Team: Hailey Clark, Josiah Guzman, Cameron Hill, Wasik Islam, Andrew Trujillo, T
 
 We are building a distributed lodging reservation system, similar to Airbnb. This branch, `main`, holds the Python simulation. Every node runs as its own OS process and the nodes talk over TCP sockets.
 
+## Milestone 5: Replicated property data and failover
+
+The property data (availability and the saga's holds) is kept on three replicas with primary-backup and synchronous replication. The reservation node books through them, and when the primary crashes it promotes the most up to date backup and retries the call that was in flight. The design, the reasons for primary-backup, the tests and a real run are in [`docs/milestone-5/consistency-and-failover.md`](docs/milestone-5/consistency-and-failover.md).
+
+```bash
+python3 -m src.communication.failover_test --output logs/milestone5-failover   # SIGKILL the primary during a booking
+python3 -m unittest tests.test_replication tests.test_failover_process -v
+```
+
 ## Milestone 4: Coordination
 
 Milestone 4 adds coordination between the nodes. Everything is standard-library Python and runs on localhost.
@@ -26,7 +35,7 @@ python3 -m src.communication.coordination_demo                                  
 python3 -m src.communication.clock_demo --output logs/milestone4-demo           # clocks + total order across 3 ring processes
 python3 -m src.communication.failure_test --output logs/milestone4-failure      # kill the leader during a critical section
 python3 -m src.communication.merge_logs logs/milestone4-failure/nodes -o /tmp/ordered.jsonl --table 40
-python3 -m unittest discover -s tests -t . -v                                   # all tests (60)
+python3 -m unittest discover -s tests -t . -v                                   # all tests (100)
 ```
 
 Design notes, sample logs from real runs, test results and screenshots are in [`docs/milestone-4/`](docs/milestone-4/README.md).

@@ -1,0 +1,69 @@
+{
+  "status": "passed",
+  "old_primary": "property-P1",
+  "new_primary": "property-P3",
+  "primary_returncode": -9,
+  "booking_seconds": 0.011,
+  "bookings": [
+    "T-c4fb5fbc",
+    "T-300443ab"
+  ],
+  "failovers": [
+    {
+      "action": "promoted",
+      "old": "property-P1",
+      "new": "property-P3",
+      "epoch": 1,
+      "seq": 2,
+      "reason": "property.hold to property-P1 failed: ConnectionClosed"
+    }
+  ],
+  "replicas": {
+    "property-P1": {
+      "name": "property-P1",
+      "role": "backup",
+      "epoch": 1,
+      "seq": 2,
+      "primary": "property-P3",
+      "backups": [],
+      "digest": "f09d7a34515f"
+    },
+    "property-P2": {
+      "name": "property-P2",
+      "role": "backup",
+      "epoch": 1,
+      "seq": 2,
+      "primary": "property-P3",
+      "backups": [],
+      "digest": "f09d7a34515f"
+    },
+    "property-P3": {
+      "name": "property-P3",
+      "role": "primary",
+      "epoch": 1,
+      "seq": 2,
+      "primary": "property-P3",
+      "backups": [
+        "property-P1",
+        "property-P2"
+      ],
+      "digest": "f09d7a34515f"
+    }
+  },
+  "payments": [
+    {
+      "txn_id": "T-c4fb5fbc",
+      "amount": 550.0,
+      "card_last4": "4242",
+      "status": "charged"
+    },
+    {
+      "txn_id": "T-300443ab",
+      "amount": 300.0,
+      "card_last4": "4242",
+      "status": "charged"
+    }
+  ],
+  "events": 203,
+  "causal_pairs_checked": 81
+}

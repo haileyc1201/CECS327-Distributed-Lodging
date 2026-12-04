@@ -1,0 +1,111 @@
+test_failover_then_bookings_still_exclusive (tests.test_cluster.TC1_ElectionInTheCluster.test_failover_then_bookings_still_exclusive) ... ok
+test_leader_is_elected_reported_and_announced (tests.test_cluster.TC1_ElectionInTheCluster.test_leader_is_elected_reported_and_announced) ... ok
+test_critical_sections_do_not_overlap (tests.test_cluster.TC2_MutualExclusionOnBookings.test_critical_sections_do_not_overlap) ... ok
+test_same_property_is_sold_only_once (tests.test_cluster.TC2_MutualExclusionOnBookings.test_same_property_is_sold_only_once) ... ok
+test_control_experiment_double_booking (tests.test_cluster.TC3_WithoutTheMutex.test_control_experiment_double_booking)
+Same race, mutex switched off: several nodes sell property 101. ... ok
+test_every_component_uses_the_nodes_clock (tests.test_cluster.TC4_OneClockPerNode.test_every_component_uses_the_nodes_clock) ... ok
+test_reservation_index_keeps_every_booking (tests.test_cluster.TC5_RingBackedCluster.test_reservation_index_keeps_every_booking)
+Three nodes share the reservation index in the ring (read-modify-write); none may be lost. ... ok
+test_envelope_has_iso_timestamp (tests.test_communication.TC1_Marshalling.test_envelope_has_iso_timestamp) ... ok
+test_json_round_trip (tests.test_communication.TC1_Marshalling.test_json_round_trip) ... ok
+test_xml_round_trip_preserves_types (tests.test_communication.TC1_Marshalling.test_xml_round_trip_preserves_types) ... ok
+test_availability_check (tests.test_communication.TC2_RequestReply.test_availability_check) ... ok
+test_errors (tests.test_communication.TC2_RequestReply.test_errors) ... ok
+test_xml_rpc_call (tests.test_communication.TC2_RequestReply.test_xml_rpc_call) ... ok
+test_booking_flow (tests.test_communication.TC3_BookingPubSubGroup.test_booking_flow) ... ok
+test_join_view_multicast_and_failure (tests.test_communication.TC4_GroupMembership.test_join_view_multicast_and_failure) ... ok
+test_only_matching_topic (tests.test_communication.TC5_Pubsub_Topics.test_only_matching_topic) ... ok
+test_every_entry_is_timestamped (tests.test_communication.TC6_Logging.test_every_entry_is_timestamped) ... ok
+test_messages_carry_timestamps_and_preserve_causality (tests.test_coordination.TC1_LamportClock.test_messages_carry_timestamps_and_preserve_causality) ... ok
+test_rules (tests.test_coordination.TC1_LamportClock.test_rules) ... ok
+test_heartbeat_monitor_detects_crashed_leader (tests.test_coordination.TC2_BullyElection.test_heartbeat_monitor_detects_crashed_leader) ... ok
+test_highest_id_wins (tests.test_coordination.TC2_BullyElection.test_highest_id_wins) ... ok
+test_new_higher_node_takes_over (tests.test_coordination.TC2_BullyElection.test_new_higher_node_takes_over) ... ok
+test_reelection_after_leader_crash (tests.test_coordination.TC2_BullyElection.test_reelection_after_leader_crash) ... ok
+test_critical_sections_never_overlap_in_the_log (tests.test_coordination.TC3_MutualExclusion.test_critical_sections_never_overlap_in_the_log) ... ok
+test_older_request_goes_first (tests.test_coordination.TC3_MutualExclusion.test_older_request_goes_first)
+Request order = (Lamport timestamp, name): m0 asks first and must enter first. ... ok
+test_ricart_agrawala_protects_the_resource (tests.test_coordination.TC3_MutualExclusion.test_ricart_agrawala_protects_the_resource) ... ok
+test_survives_a_crashed_node (tests.test_coordination.TC3_MutualExclusion.test_survives_a_crashed_node) ... ok
+test_unprotected_access_corrupts_the_resource (tests.test_coordination.TC3_MutualExclusion.test_unprotected_access_corrupts_the_resource)
+Control experiment: without the algorithm the resource sees overlaps and loses updates. ... ok
+test_state_over_rpc (tests.test_coordination.TC4_SharedResource.test_state_over_rpc) ... ok
+test_causality_check_catches_a_receive_before_its_send (tests.test_event_ordering.OrderingTests.test_causality_check_catches_a_receive_before_its_send) ... ok
+test_empty_logs_are_not_successful_output (tests.test_event_ordering.OrderingTests.test_empty_logs_are_not_successful_output) ... ok
+test_lamport_time_then_node_name_independent_of_input_order (tests.test_event_ordering.OrderingTests.test_lamport_time_then_node_name_independent_of_input_order) ... ok
+test_malformed_logs_report_source_line (tests.test_event_ordering.OrderingTests.test_malformed_logs_report_source_line) ... ok
+test_merge_script_writes_parseable_ordered_log (tests.test_event_ordering.OrderingTests.test_merge_script_writes_parseable_ordered_log) ... ok
+test_rejects_duplicate_keys_and_input_output_overlap (tests.test_event_ordering.OrderingTests.test_rejects_duplicate_keys_and_input_output_overlap) ... ok
+test_cluster_logs_merge_in_causal_order (tests.test_event_ordering.RealNodeLogTests.test_cluster_logs_merge_in_causal_order) ... ok
+test_kill_primary_mid_booking_fail_over_and_rejoin (tests.test_failover_process.RealFailover.test_kill_primary_mid_booking_fail_over_and_rejoin) ... ok
+test_overlap_and_missing_contender_rejected (tests.test_failure_recovery.ExclusionAssertions.test_overlap_and_missing_contender_rejected) ... ok
+test_kill_leader_in_critical_section_reelect_and_recover (tests.test_failure_recovery.RealFailureIntegration.test_kill_leader_in_critical_section_reelect_and_recover) ... ok
+test_a_crashed_reservation_node_is_detected_by_its_peers (tests.test_fault_detector.ClusterPeers.test_a_crashed_reservation_node_is_detected_by_its_peers) ... ok
+test_crash_and_restart_of_an_rpc_server (tests.test_fault_detector.RealNodes.test_crash_and_restart_of_an_rpc_server) ... ok
+test_hung_node_is_detected_by_timeout (tests.test_fault_detector.RealNodes.test_hung_node_is_detected_by_timeout) ... ok
+test_unwatch (tests.test_fault_detector.RealNodes.test_unwatch) ... ok
+test_bad_thresholds_rejected (tests.test_fault_detector.Scripted.test_bad_thresholds_rejected) ... ok
+test_missed_heartbeats_escalate_and_one_answer_recovers (tests.test_fault_detector.Scripted.test_missed_heartbeats_escalate_and_one_answer_recovers) ... ok
+test_suspect_threshold_and_reset_of_the_miss_counter (tests.test_fault_detector.Scripted.test_suspect_threshold_and_reset_of_the_miss_counter) ... ok
+test_stopped_payment_node_is_detected_logged_and_surfaced (tests.test_fault_detector.Surfacing.test_stopped_payment_node_is_detected_logged_and_surfaced) ... ok
+test_stopped_property_node_is_detected (tests.test_fault_detector.Surfacing.test_stopped_property_node_is_detected) ... ok
+test_is_responsible_matches_successor_rule (tests.test_keymap.KeyMapTest.test_is_responsible_matches_successor_rule) ... ok
+test_key_hash_is_stable_and_in_range (tests.test_keymap.KeyMapTest.test_key_hash_is_stable_and_in_range) ... ok
+test_responsible_peer_and_table (tests.test_keymap.KeyMapTest.test_responsible_peer_and_table) ... ok
+test_successor_rule (tests.test_keymap.KeyMapTest.test_successor_rule) ... ok
+test_concurrent_ticks_are_unique (tests.test_lamport.ClockTests.test_concurrent_ticks_are_unique) ... ok
+test_concurrent_updates_never_go_backwards (tests.test_lamport.ClockTests.test_concurrent_updates_never_go_backwards) ... ok
+test_invalid_timestamps_do_not_advance_clock (tests.test_lamport.ClockTests.test_invalid_timestamps_do_not_advance_clock) ... ok
+test_local_event_and_send (tests.test_lamport.ClockTests.test_local_event_and_send) ... ok
+test_receive_lower_equal_and_higher (tests.test_lamport.ClockTests.test_receive_lower_equal_and_higher) ... ok
+test_unstamped_update_is_a_local_event_by_default (tests.test_lamport.ClockTests.test_unstamped_update_is_a_local_event_by_default) ... ok
+test_all_message_types_stamped_in_json_and_xml (tests.test_lamport.TransportClockTests.test_all_message_types_stamped_in_json_and_xml) ... ok
+test_concurrent_sends_log_unique_stamps (tests.test_lamport.TransportClockTests.test_concurrent_sends_log_unique_stamps) ... ok
+test_file_control_signals_preserve_causality (tests.test_lamport.TransportClockTests.test_file_control_signals_preserve_causality) ... ok
+test_forwarding_reused_envelope_gets_new_send_time (tests.test_lamport.TransportClockTests.test_forwarding_reused_envelope_gets_new_send_time) ... ok
+test_info_entries_have_their_own_lc (tests.test_lamport.TransportClockTests.test_info_entries_have_their_own_lc) ... ok
+test_local_ring_operations_also_tick (tests.test_lamport.TransportClockTests.test_local_ring_operations_also_tick) ... ok
+test_missing_or_invalid_wire_timestamp_rejected (tests.test_lamport.TransportClockTests.test_missing_or_invalid_wire_timestamp_rejected) ... ok
+test_shared_node_clock_and_threaded_per_node_log (tests.test_lamport.TransportClockTests.test_shared_node_clock_and_threaded_per_node_log) ... ok
+test_catalog_publish_and_client_discovery (tests.test_p2p_lookup.P2PLookupTest.test_catalog_publish_and_client_discovery) ... ok
+test_discovery_survives_owner_crash (tests.test_p2p_lookup.P2PLookupTest.test_discovery_survives_owner_crash) ... ok
+test_each_hop_is_logged_with_hop_count (tests.test_p2p_lookup.P2PLookupTest.test_each_hop_is_logged_with_hop_count) ... ok
+test_lookup_reaches_responsible_peer_hop_by_hop (tests.test_p2p_lookup.P2PLookupTest.test_lookup_reaches_responsible_peer_hop_by_hop) ... ok
+test_booking_after_the_primary_crashed (tests.test_replication.BookingFailover.test_booking_after_the_primary_crashed) ... ok
+test_declined_card_release_goes_to_the_new_primary (tests.test_replication.BookingFailover.test_declined_card_release_goes_to_the_new_primary) ... ok
+test_fault_detector_triggers_the_failover (tests.test_replication.BookingFailover.test_fault_detector_triggers_the_failover) ... ok
+test_backup_refuses_client_writes_and_names_the_primary (tests.test_replication.Consistency.test_backup_refuses_client_writes_and_names_the_primary) ... ok
+test_concurrent_holds_one_winner_on_every_replica (tests.test_replication.Consistency.test_concurrent_holds_one_winner_on_every_replica) ... ok
+test_crashed_backup_is_dropped_and_catches_up_when_it_rejoins (tests.test_replication.Consistency.test_crashed_backup_is_dropped_and_catches_up_when_it_rejoins) ... ok
+test_duplicate_is_ignored_and_a_gap_is_refused (tests.test_replication.Consistency.test_duplicate_is_ignored_and_a_gap_is_refused) ... ok
+test_every_replica_applies_the_same_writes_in_the_same_order (tests.test_replication.Consistency.test_every_replica_applies_the_same_writes_in_the_same_order) ... ok
+test_lagging_backup_is_repaired_with_a_snapshot (tests.test_replication.Consistency.test_lagging_backup_is_repaired_with_a_snapshot) ... ok
+test_old_primary_steps_down_when_a_newer_epoch_exists (tests.test_replication.Consistency.test_old_primary_steps_down_when_a_newer_epoch_exists)
+Split brain guard: P2 is promoted while P1 is still running (P1 was only slow). ... ok
+test_write_reaches_every_backup_before_the_reply (tests.test_replication.Consistency.test_write_reaches_every_backup_before_the_reply) ... ok
+test_no_replica_left (tests.test_replication.Failover.test_no_replica_left) ... ok
+test_replica_set_promotes_the_most_up_to_date_backup (tests.test_replication.Failover.test_replica_set_promotes_the_most_up_to_date_backup) ... ok
+test_restarted_old_primary_comes_back_as_a_backup (tests.test_replication.Failover.test_restarted_old_primary_comes_back_as_a_backup) ... ok
+test_two_clients_agree_on_the_new_primary (tests.test_replication.Failover.test_two_clients_agree_on_the_new_primary) ... ok
+test_hold_is_retried_on_the_backup_and_is_a_noop (tests.test_replication.InFlightCrashAfterReplicate.test_hold_is_retried_on_the_backup_and_is_a_noop) ... ok
+test_hold_is_retried_and_applied_on_the_new_primary (tests.test_replication.InFlightCrashBeforeReplicate.test_hold_is_retried_and_applied_on_the_new_primary) ... ok
+test_commit (tests.test_transaction.BookingTransaction.test_commit) ... ok
+test_concurrent_bookings_sell_the_property_once (tests.test_transaction.BookingTransaction.test_concurrent_bookings_sell_the_property_once) ... ok
+test_declined_card_rolls_back_the_hold (tests.test_transaction.BookingTransaction.test_declined_card_rolls_back_the_hold) ... ok
+test_fault_detector_rejects_fast_and_recovers (tests.test_transaction.BookingTransaction.test_fault_detector_rejects_fast_and_recovers) ... ok
+test_partial_failure_after_payment_undoes_charge_and_hold (tests.test_transaction.BookingTransaction.test_partial_failure_after_payment_undoes_charge_and_hold)
+Steps 1 and 2 succeed, step 3 (saving the reservation) fails: the customer must not stay charged. ... ok
+test_payment_node_down_releases_the_property (tests.test_transaction.BookingTransaction.test_payment_node_down_releases_the_property) ... ok
+test_unavailable_property_never_reaches_payment (tests.test_transaction.BookingTransaction.test_unavailable_property_never_reaches_payment) ... ok
+test_commit_runs_every_step_in_order (tests.test_transaction.SagaUnit.test_commit_runs_every_step_in_order) ... ok
+test_compensation_is_retried_then_reported_stuck (tests.test_transaction.SagaUnit.test_compensation_is_retried_then_reported_stuck) ... ok
+test_failure_compensates_finished_steps_in_reverse (tests.test_transaction.SagaUnit.test_failure_compensates_finished_steps_in_reverse) ... ok
+test_network_error_also_undoes_the_failed_step (tests.test_transaction.SagaUnit.test_network_error_also_undoes_the_failed_step) ... ok
+test_not_delivered_is_a_definite_failure_even_if_it_was_a_timeout (tests.test_transaction.SagaUnit.test_not_delivered_is_a_definite_failure_even_if_it_was_a_timeout) ... ok
+test_refused_connection_is_a_definite_failure (tests.test_transaction.SagaUnit.test_refused_connection_is_a_definite_failure) ... ok
+
+----------------------------------------------------------------------
+Ran 100 tests in 24.206s
+
+OK
