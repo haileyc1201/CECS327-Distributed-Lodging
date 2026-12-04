@@ -31,6 +31,10 @@
                      ``reservation.status`` / ``reservation.faults`` and published on ``cluster.fault``;
                      while a dependency is DEAD, ``book_paid`` rejects at once instead of starting a
                      transaction that must fail.
+                     Replicated property data (``property_replicas``): property calls go to the
+                     primary of the PropertyReplica set (replication.py). When it fails the node
+                     fails over to the most up to date backup and retries the call, and a DEAD
+                     property node from the fault detector triggers the failover right away.
 * subscriber handlers for notification / analytics / audit services
 * replica handler for property cache replicas (group members)
 
@@ -90,8 +94,9 @@ def cluster_peers(host: str = "127.0.0.1") -> list[dict]:
 
 
 class PropertyNode(RPCServer):
-    def __init__(self, host="127.0.0.1", port=PORTS["property"], ring: RingClient | None = None):
-        super().__init__("property-rpc", host, port)
+    def __init__(self, host="127.0.0.1", port=PORTS["property"], ring: RingClient | None = None,
+                 name: str = "property-rpc"):
+        super().__init__(name, host, port)
         self._ring = ring
         self._lock = threading.Lock()
         seed = {p["id"]: dict(p) for p in load_properties()}
@@ -184,7 +189,8 @@ class ReservationNode(RPCServer):
                  ring: RingClient | None = None,
                  name: str = "reservation-rpc",
                  node_id: int | None = None, coord_port: int = 0, cluster: list[dict] | None = None,
-                 election_monitor: float | None = 0.5, use_mutex: bool = True, book_delay: float = 0.0):
+                 election_monitor: float | None = 0.5, use_mutex: bool = True, book_delay: float = 0.0,
+                 property_replicas: dict[str, tuple[str, int]] | None = None):
         """Single node by default. Pass ``node_id`` to make it one member of a reservation cluster.
 
         cluster           coordination addresses of the cluster ([{"name","id","host","port"}]); may also be
@@ -192,11 +198,14 @@ class ReservationNode(RPCServer):
         election_monitor  heartbeat interval of the Bully monitor; None = do not start it automatically
         use_mutex         False disables the distributed mutex (only to demonstrate the race it prevents)
         book_delay        seconds of simulated processing between the availability check and the update
+        property_replicas replicated Property data ({name: (host, port)}, replication.py): calls go to the
+                          primary, and when it fails the node fails over to a backup and retries the call
         """
         super().__init__(name, host, port)
         self.property_addr, self.broker_addr, self.coordinator_addr = property_addr, broker_addr, coordinator_addr
         self.payment_addr = payment_addr
         self.detector: FaultDetector | None = None   # see enable_fault_detection
+        self.replicas = None                          # PropertyReplicaSet when the property data is replicated
         self._ring = ring
         if ring is not None:
             ring.logger = self.logger             # the ring client acts for this node: same logical clock
@@ -218,6 +227,11 @@ class ReservationNode(RPCServer):
         self.register("reservation.status", self.status)
         self.register("reservation.book_paid", self.book_paid)
         self.register("reservation.faults", self.faults)
+        if property_replicas:
+            from .replication import PropertyReplicaSet   # replication.py imports this module
+            self.replicas = PropertyReplicaSet(self.name, property_replicas, self.logger,
+                                               on_failover=self._on_property_failover)
+            self.property_addr = self.replicas.primary_addr
 
     # ------------------------------------------------------------ cluster
 
@@ -255,7 +269,9 @@ class ReservationNode(RPCServer):
                 "leader": el.leader_name if el else None, "is_leader": bool(el and el.is_leader),
                 "lc": self.logger.clock.time,
                 "dependencies": self.detector.statuses() if self.detector else None,
-                "failures": self.detector.failures() if self.detector else None}
+                "failures": self.detector.failures() if self.detector else None,
+                "property_primary": self.replicas.primary if self.replicas else None,
+                "failovers": list(self.replicas.failovers) if self.replicas else None}
 
     def faults(self):
         """Every failure-detector transition this node has observed (oldest first)."""
@@ -287,6 +303,16 @@ class ReservationNode(RPCServer):
     def _on_fault(self, name: str, old: str, new: str) -> None:
         """Detector hook: announce the transition on the broker (best effort, off the detector thread)."""
         event = {"observer": self.name, "node": name, "old": old, "new": new, "lc": self.logger.clock.time}
+        if name == "property" and new == DEAD and self.replicas is not None:
+            failed = self.replicas.primary
+
+            def fail_over():                      # the primary is gone: promote a backup before anyone asks
+                try:
+                    self.replicas.failover(f"fault detector declared {failed} DEAD", failed=failed)
+                except Exception as exc:  # noqa: BLE001
+                    self.logger.info(f"failover after {failed} died did not work: {exc}")
+
+            threading.Thread(target=fail_over, daemon=True).start()
 
         def announce():
             try:
@@ -296,6 +322,19 @@ class ReservationNode(RPCServer):
                 self._publisher = None
 
         threading.Thread(target=announce, daemon=True).start()
+
+    def _on_property_failover(self, name: str, addr) -> None:
+        """Replica-set hook: the property primary moved; point every property path at the new one."""
+        self.property_addr = tuple(addr)
+        old, self._property = self._property, None
+        if old is not None:
+            try:
+                old.close()
+            except OSError:
+                pass
+        if self.detector is not None:
+            self.detector.unwatch("property")
+            self.detector.watch("property", self.property_addr)
 
     def _on_leader(self, leader: dict) -> None:
         """Election hook: the node that became leader announces it to everybody on the broker."""
@@ -410,6 +449,12 @@ class ReservationNode(RPCServer):
         with client as c:
             return c.call(method, **params)
 
+    def _property_rpc(self, method: str, **params):
+        """A call to the Property data: through the replica set (failover and retry) when it is replicated."""
+        if self.replicas is not None:
+            return self.replicas.call(method, **params)
+        return self._rpc(self.property_addr, method, **params)
+
     def _mark_cancelled(self, reservation_id: str) -> None:
         res = self._load(reservation_id)
         if res is None:
@@ -430,6 +475,12 @@ class ReservationNode(RPCServer):
             return {"status": "rejected", "message": "nights must be at least 1"}
         if self.detector is not None:
             down = [n for n, st in self.detector.statuses().items() if st == DEAD and n in ("property", "payment")]
+            if "property" in down and self.replicas is not None:
+                try:                              # replicated: fail over instead of refusing the booking
+                    self.replicas.failover("property declared DEAD before a booking", failed=self.replicas.primary)
+                    down.remove("property")
+                except Exception as exc:  # noqa: BLE001
+                    self.logger.info(f"no property replica to fail over to: {exc}")
             if down:                                  # a dead reservation *peer* does not block a booking
                 self.logger.info(f"book_paid rejected: {down} declared DEAD by the fault detector")
                 return {"status": "unavailable", "message": f"{', '.join(down)} unreachable", "down": down}
@@ -437,10 +488,10 @@ class ReservationNode(RPCServer):
         txn = Transaction(self.logger)
 
         def hold(ctx):
-            ctx["property"] = self._rpc(self.property_addr, "property.hold", property_id=pid, txn_id=ctx["txn_id"])
+            ctx["property"] = self._property_rpc("property.hold", property_id=pid, txn_id=ctx["txn_id"])
 
         def unhold(ctx):
-            self._rpc(self.property_addr, "property.release", property_id=pid, txn_id=ctx["txn_id"])
+            self._property_rpc("property.release", property_id=pid, txn_id=ctx["txn_id"])
 
         def charge(ctx):
             amount = ctx["property"]["price"] * int(nights)

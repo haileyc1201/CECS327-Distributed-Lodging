@@ -4,6 +4,10 @@
     python -m src.communication.run reservation [--ring 6301,6302,...]
     python -m src.communication.run reservation-node reservation-A [--ring 6301,6302,...]
     python -m src.communication.run payment
+    python -m src.communication.run property-replica property-P1 --primary   # replicated property data
+    python -m src.communication.run property-replica property-P2
+    python -m src.communication.run property-replica property-P3
+    python -m src.communication.run reservation-replicated                   # books through the replicas
     python -m src.communication.run broker
     python -m src.communication.run coordinator
     python -m src.communication.run subscriber notification-service
@@ -13,6 +17,13 @@
 
 ``property --ring`` and ``reservation --ring`` store their records in the ring overlay
 (the listed ports are bootstrap peers) instead of in memory.
+
+``property-replica NAME`` starts one of the primary-backup property replicas (replication.py, ports in
+REPLICA_PORTS: 6041..6043). Exactly one is started with ``--primary``. A replica started without it asks
+the others who the primary is and joins as a backup, which is also how a crashed replica comes back.
+Optional: ``--port N --peers NAME=PORT,...`` for other ports, ``--fault-injection`` for failover_test.py.
+``reservation-replicated`` is the reservation node with its property calls going through the replicas,
+with failover and retry when the primary dies.
 
 ``reservation-node NAME`` starts one member of the reservation cluster (names, ranks and ports are
 RESERVATION_NODES in services.py: reservation-A/B/C). Start all three: they elect a leader (Bully, highest
@@ -46,6 +57,30 @@ def _ring_client(name: str, argv: list[str]) -> RingClient | None:
     return None
 
 
+def _replica(argv: list[str]):
+    import argparse
+
+    from .replication import BACKUP, PRIMARY, REPLICA_PORTS, PropertyReplica
+    parser = argparse.ArgumentParser(prog="run property-replica")
+    parser.add_argument("name")
+    parser.add_argument("--primary", action="store_true")
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--peers", help="NAME=PORT,... (default: REPLICA_PORTS)")
+    parser.add_argument("--fault-injection", action="store_true")
+    args = parser.parse_args(argv)
+    ports = dict(REPLICA_PORTS)
+    if args.peers:
+        ports = {n: int(p) for n, p in (item.split("=") for item in args.peers.split(","))}
+    peers = {n: ("127.0.0.1", p) for n, p in ports.items()}
+    node = PropertyReplica(args.name, port=args.port or ports[args.name], role=PRIMARY if args.primary else BACKUP,
+                           peers=peers, crash_mode="process", fault_injection=args.fault_injection,
+                           resume_clock=True)
+    node.start()
+    if not args.primary:
+        node.rejoin(attempts=3)                     # fresh start or restart: catch up from the primary if one is up
+    return node
+
+
 def main(argv: list[str]) -> None:
     role = argv[0] if argv else ""
     if role == "property":
@@ -62,6 +97,18 @@ def main(argv: list[str]) -> None:
         node = ReservationNode(port=cfg["rpc"], name=name, node_id=cfg["id"], coord_port=cfg["coord"],
                                cluster=cluster_peers(), ring=_ring_client(name, argv[1:]))
         node.enable_fault_detection()
+        _forever(node)
+    elif role == "property-replica":
+        node = _replica(argv[1:])
+        try:
+            while not node._stop.is_set():
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            node.stop()
+    elif role == "reservation-replicated":
+        from .replication import default_replicas
+        node = ReservationNode(property_replicas=default_replicas())
+        node.enable_fault_detection()               # a DEAD primary triggers the failover right away
         _forever(node)
     elif role == "broker":
         _forever(Broker(port=PORTS["broker"]))

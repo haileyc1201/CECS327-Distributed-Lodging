@@ -1,0 +1,22 @@
+Replication, crash, failover and rejoin events from the run in run-output.txt, in Lamport order (lc, node).
+Taken from ordered.jsonl (the merged per-node logs), INFO entries with a replication or failover field.
+
+lc=9     property-P1      REPLICA property-P1: property-P2 rejoined as backup at seq 0
+lc=12    property-P2      REPLICA property-P2: installed snapshot seq 0 epoch 0 from property-P1
+lc=26    property-P1      REPLICA property-P1: property-P3 rejoined as backup at seq 0
+lc=29    property-P3      REPLICA property-P3: installed snapshot seq 0 epoch 0 from property-P1
+lc=30    property-P1      REPLICATE property-P1: seq 1 epoch 0 property 103 available=False -> ['property-P2', 'property-P3']
+lc=34    property-P2      REPLICA property-P2: applied seq 1 from property-P1 (property 103 available=False)
+lc=39    property-P3      REPLICA property-P3: applied seq 1 from property-P1 (property 103 available=False)
+lc=56    property-P1      CRASH property-P1: armed before-reply property.hold
+lc=61    reservation-rpc  RETRY reservation-rpc: property.hold on property-P1 failed (ConnectionClosed), outcome unknown, failing over and retrying
+lc=62    property-P1      REPLICATE property-P1: seq 2 epoch 0 property 101 available=False -> ['property-P2', 'property-P3']
+lc=65    property-P2      REPLICA property-P2: applied seq 2 from property-P1 (property 101 available=False)
+lc=70    property-P3      REPLICA property-P3: applied seq 2 from property-P1 (property 101 available=False)
+lc=73    property-P1      CRASH property-P1: injected crash before-reply property.hold
+lc=77    property-P3      FAILOVER property-P3: promoted to primary, epoch 1, seq 2 (old primary property-P1)
+lc=80    property-P2      REPLICA property-P2: installed snapshot seq 2 epoch 1 from property-P3
+lc=85    reservation-rpc  FAILOVER reservation-rpc: property primary property-P1 -> property-P3 (epoch 1, promoted): property.hold to property-P1 failed: ConnectionClosed
+lc=90    reservation-rpc  RETRY reservation-rpc: property.hold succeeded on property-P3 after failover
+lc=104   property-P3      REPLICA property-P3: property-P1 rejoined as backup at seq 2
+lc=107   property-P1      REPLICA property-P1: installed snapshot seq 2 epoch 1 from property-P3
