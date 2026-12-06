@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Distributed Lodging</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Distributed Lodging</h1>
+  <span id="primary" class="pill">primary: ?</span>
+  <span id="msg" class="msg"></span>
+</header>
+<main>
+  <section>
+    <h2>Properties <button id="refresh" class="small">Refresh</button></h2>
+    <table id="props">
+      <thead><tr><th>ID</th><th>Name</th><th>Price / night</th><th>Status</th><th>Held by</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="grid">
+    <form id="book">
+      <h2>Book and pay</h2>
+      <label>Property <select name="property_id" id="book-prop"></select></label>
+      <label>Guest name <input name="guest_name" value="Guest" required></label>
+      <label>Nights <input name="nights" type="number" min="1" value="2" required></label>
+      <label>Card last 4 <input name="card_last4" value="4242" maxlength="4" pattern="\d{4}" required></label>
+      <p class="hint">Card 0000 is declined, which aborts the saga and releases the room.</p>
+      <button type="submit">Book</button>
+      <pre id="book-out"></pre>
+    </form>
+    <div>
+      <h2>Holds</h2>
+      <p class="hint">A hold calls property.hold on the primary replica with a new transaction id. Release undoes it.</p>
+      <ul id="holds"></ul>
+      <h2>Availability check</h2>
+      <pre id="check-out">Click Check on a property.</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>Bookings</h2>
+    <table id="bookings">
+      <thead><tr><th>Reservation</th><th>Property</th><th>Guest</th><th>Nights</th><th>Amount</th><th>Status</th><th>Txn</th><th>Created</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="grid">
+    <div>
+      <h2>Property replicas</h2>
+      <table id="replicas">
+        <thead><tr><th>Name</th><th>Port</th><th>Role</th><th>Epoch</th><th>Seq</th><th>Digest</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <h2>Reservation node</h2>
+      <pre id="res-status"></pre>
+    </div>
+    <div>
+      <h2>Fault detector events</h2>
+      <ul id="faults" class="log"></ul>
+      <h2>Payments</h2>
+      <ul id="payments" class="log"></ul>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

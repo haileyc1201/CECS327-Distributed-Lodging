@@ -363,6 +363,13 @@ class ReservationNode(RPCServer):
             self._property = RPCClient(self.name, *self.property_addr, logger=self.logger)
         return self._property
 
+    def _property_call(self, method: str, **params):
+        """reservation.book's property calls: through the replica set (failover and retry) when the
+        property data is replicated, otherwise on the kept-open connection to the property node."""
+        if self.replicas is not None:
+            return self.replicas.call(method, **params)
+        return self._prop().call(method, **params)
+
     def _pub(self) -> Publisher:
         if self._publisher is None:
             self._publisher = Publisher(self.name, *self.broker_addr)
@@ -411,12 +418,12 @@ class ReservationNode(RPCServer):
     def book(self, property_id: int, guest_name: str = "Guest", nights: int = 1):
         with self._exclusive():
             # 1) request-reply to the Property node
-            avail = self._prop().call("availability.check", property_id=property_id)
+            avail = self._property_call("availability.check", property_id=property_id)
             if not avail["available"]:
                 return {"status": "rejected", "message": "Property is not available", "property_id": property_id}
             if self.book_delay:
                 time.sleep(self.book_delay)       # simulated processing between check and update
-            self._prop().call("property.set_available", property_id=property_id, available=False)
+            self._property_call("property.set_available", property_id=property_id, available=False)
             res = {
                 "reservation_id": "R-" + uuid.uuid4().hex[:8],
                 "property_id": avail["property_id"],
