@@ -15,6 +15,31 @@ python3 -m src.communication.failover_test --output logs/milestone5-failover   #
 python3 -m unittest tests.test_replication tests.test_failover_process -v
 ```
 
+## Web frontend
+
+A small web page on top of the Milestone 5 system. It is plain HTML and JavaScript served by a standard library HTTP gateway (`src/frontend/gateway.py`) that turns each button into a JSON-RPC call on the real nodes, so nothing on the page is mocked.
+
+```bash
+./run_frontend.sh              # or: python3 -m src.frontend
+# open http://127.0.0.1:8080, Ctrl+C stops every node it started
+```
+
+This starts each node as its own process (the three property replicas, payment, broker with the three subscribers, the group coordinator with replica-1..3, and `reservation-replicated`), waits for their ports and then serves the page. Node output goes to `logs/frontend/<node>.out`. If the nodes are already running, `python3 -m src.frontend --no-nodes` starts only the gateway.
+
+What the page does:
+
+| Action | Call behind it |
+|---|---|
+| List properties, Check | `property.list`, `availability.check` on the primary property replica |
+| Hold, Release | `property.hold` / `property.release` with a new transaction id |
+| Book and pay | `reservation.book_paid` (the saga: hold, charge, confirm). Card `0000` is declined and the hold is undone |
+| Bookings | `reservation.list` |
+| Replicas, fault detector, payments | `replica.status` on every replica, `reservation.status`, `reservation.faults`, `payment.list` (refreshes every 2 s) |
+
+To see failover from the page, kill the primary while it runs (`pkill -9 -f "property-replica property-P1"`). The replica table shows P1 down and P3 promoted, the fault detector events show property going SUSPECT then DEAD, and booking keeps working. `python3 -m src.communication.run property-replica property-P1` brings P1 back as a backup.
+
+The gateway is tested over HTTP against in-process nodes in `tests/test_frontend.py`.
+
 ## Milestone 4: Coordination
 
 Milestone 4 adds coordination between the nodes. Everything is standard-library Python and runs on localhost.
@@ -35,7 +60,7 @@ python3 -m src.communication.coordination_demo                                  
 python3 -m src.communication.clock_demo --output logs/milestone4-demo           # clocks + total order across 3 ring processes
 python3 -m src.communication.failure_test --output logs/milestone4-failure      # kill the leader during a critical section
 python3 -m src.communication.merge_logs logs/milestone4-failure/nodes -o /tmp/ordered.jsonl --table 40
-python3 -m unittest discover -s tests -t . -v                                   # all tests (100)
+python3 -m unittest discover -s tests -t . -v                                   # all tests (106)
 ```
 
 Design notes, sample logs from real runs, test results and screenshots are in [`docs/milestone-4/`](docs/milestone-4/README.md).

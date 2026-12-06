@@ -2,7 +2,7 @@ import socket
 import json
 
 HOST = "127.0.0.1"
-PORT = 5002
+PORT = 5002   # the Reservation Service, which asks the Property Service on 5001
 
 def main():
     request = {
@@ -13,7 +13,7 @@ def main():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_socket:
         client_socket.connect((HOST, PORT))
 
-        print(f"[CLIENT] Connected to Property Service at {HOST}:{PORT}")
+        print(f"[CLIENT] Connected to Reservation Service at {HOST}:{PORT}")
 
         message = json.dumps(request).encode("utf-8")
         client_socket.sendall(message)
